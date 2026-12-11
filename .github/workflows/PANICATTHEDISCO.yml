@@ -5,61 +5,44 @@ on:
 
 jobs:
   build-vm:
-    runs-on: windows-11-arm
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check available disk space
-        shell: pwsh
+      - name: Install QEMU and build dependencies
         run: |
-          Get-PSDrive -PSProvider FileSystem
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-arm qemu-efi-aarch64 qemu-utils python3 p7zip-full wimtools curl git
+          sudo chmod 666 /dev/kvm || true
+          ls -l /dev/kvm
 
-      - name: Prepare work directory on D drive (if available)
-        shell: pwsh
+      - name: Prepare work directory on /mnt for extra disk space
         run: |
-          if (Test-Path "D:\") {
-            New-Item -ItemType Directory -Force -Path "D:\work" | Out-Null
-            if (Test-Path ".\work") { Remove-Item -Recurse -Force ".\work" }
-            cmd /c mklink /J "work" "D:\work"
-            Write-Host "Linked .\work to D:\work for extra scratch space."
-          }
+          sudo mkdir -p /mnt/work
+          sudo chown -R $USER:$USER /mnt/work
+          rm -rf work
+          ln -s /mnt/work work
 
-      - name: Run Windows 11 ARM64 VM Builder
-        shell: powershell
+      - name: Inspect and run Linux provisioning script
         run: |
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_image.ps1
-
-      - name: Locate generated machine files
-        id: locate
-        shell: pwsh
-        run: |
-          $machineDir = Get-ChildItem -Path "work\windows-builder\machines" -Directory | Select-Object -First 1
-          if (-not $machineDir) {
-            throw "No machine output folder found in work\windows-builder\machines"
-          }
-          Write-Host "Found machine folder: $($machineDir.FullName)"
-          "machine_path=$($machineDir.FullName)" >> $env:GITHUB_OUTPUT
+          ls -la scripts/
+          # Patch QEMU acceleration in scripts to use KVM if present
+          find scripts/ -type f \( -name "*.py" -o -name "*.sh" \) -exec sed -i 's/-accel hvf/-accel kvm/g; s/-accel tcg/-accel kvm/g' {} +
+          if [ -f scripts/provision_windows_arm64.py ]; then
+            python3 scripts/provision_windows_arm64.py
+          elif [ -f scripts/build_windows_image.sh ]; then
+            bash scripts/build_windows_image.sh
+          else
+            echo "Check scripts/ folder for exact Linux script name" && exit 1
+          fi
 
       - name: Upload VM Artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows11-arm64-vm
-          path: |
-            ${{ steps.locate.outputs.machine_path }}\code.fd
-            ${{ steps.locate.outputs.machine_path }}\vars.fd
-            ${{ steps.locate.outputs.machine_path }}\windows11.hvsparse
+          path: work/windows-builder/machines/**/*
           if-no-files-found: error
           compression-level: 0
-
-                - name: Dump QEMU error logs on failure
-        if: failure()
-        shell: pwsh
-        run: |
-          Get-ChildItem -Path "work\windows-builder\runs" -Recurse -Include "*.stderr.log","*.qmp.log" | ForEach-Object {
-            Write-Host "=== $($_.FullName) ==="
-            Get-Content $_.FullName -Tail 50
-          }
-
