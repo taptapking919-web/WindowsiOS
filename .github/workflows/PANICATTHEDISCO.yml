@@ -1,0 +1,55 @@
+name: Build Windows 11 ARM64 VM
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-vm:
+    runs-on: windows-11-arm
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check available disk space
+        shell: pwsh
+        run: |
+          Get-PSDrive -PSProvider FileSystem
+
+      - name: Prepare work directory on D drive (if available)
+        shell: pwsh
+        run: |
+          if (Test-Path "D:\") {
+            New-Item -ItemType Directory -Force -Path "D:\work" | Out-Null
+            if (Test-Path ".\work") { Remove-Item -Recurse -Force ".\work" }
+            cmd /c mklink /J "work" "D:\work"
+            Write-Host "Linked .\work to D:\work for extra scratch space."
+          }
+
+      - name: Run Windows 11 ARM64 VM Builder
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_image.ps1
+
+      - name: Locate generated machine files
+        id: locate
+        shell: pwsh
+        run: |
+          $machineDir = Get-ChildItem -Path "work\windows-builder\machines" -Directory | Select-Object -First 1
+          if (-not $machineDir) {
+            throw "No machine output folder found in work\windows-builder\machines"
+          }
+          Write-Host "Found machine folder: $($machineDir.FullName)"
+          "machine_path=$($machineDir.FullName)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload VM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows11-arm64-vm
+          path: |
+            ${{ steps.locate.outputs.machine_path }}\code.fd
+            ${{ steps.locate.outputs.machine_path }}\vars.fd
+            ${{ steps.locate.outputs.machine_path }}\windows11.hvsparse
+          if-no-files-found: error
+          compression-level: 0
