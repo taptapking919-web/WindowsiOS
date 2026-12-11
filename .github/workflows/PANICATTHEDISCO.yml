@@ -53,3 +53,13 @@ jobs:
             ${{ steps.locate.outputs.machine_path }}\windows11.hvsparse
           if-no-files-found: error
           compression-level: 0
+
+                - name: Dump QEMU error logs on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path "work\windows-builder\runs" -Recurse -Include "*.stderr.log","*.qmp.log" | ForEach-Object {
+            Write-Host "=== $($_.FullName) ==="
+            Get-Content $_.FullName -Tail 50
+          }
+
