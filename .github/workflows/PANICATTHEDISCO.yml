@@ -12,21 +12,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Inspect Makefile, docs, and scripts
+        run: |
+          echo "=== Makefile ==="
+          cat Makefile || true
+          echo "=== scripts/ ==="
+          ls -la scripts/
+          echo "=== docs/ ==="
+          ls -la docs/ || true
+          for f in docs/*; do echo "--- $f ---"; cat "$f"; done
+
       - name: Install dependencies via Homebrew
         run: |
           brew install qemu p7zip wimlib meson ninja pkg-config llvm lld
 
-      - name: Check repo scripts and macOS VM guide
-        run: |
-          ls -la scripts/
-          ls -la docs/ || true
-
       - name: Run macOS VM provisioning
         run: |
-          # Build hvsparse tool if Makefile target exists
-          if grep -q "hvsparse" Makefile 2>/dev/null; then
-            make hvsparse
-          fi
           python3 scripts/provision_windows_arm64.py
 
       - name: Upload VM Artifact
