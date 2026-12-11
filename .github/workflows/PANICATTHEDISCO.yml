@@ -1,48 +1,41 @@
-name: Build Windows 11 ARM64 VM
+name: Build Windows 11 ARM64 VM (macOS HVF)
 
 on:
   workflow_dispatch:
 
 jobs:
   build-vm:
-    runs-on: ubuntu-24.04-arm
+    runs-on: macos-latest
     timeout-minutes: 180
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install QEMU and build dependencies
+      - name: Install dependencies via Homebrew
         run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-arm qemu-efi-aarch64 qemu-utils python3 p7zip-full wimtools curl git
-          sudo chmod 666 /dev/kvm || true
-          ls -l /dev/kvm
+          brew install qemu p7zip wimlib meson ninja pkg-config llvm lld
 
-      - name: Prepare work directory on /mnt for extra disk space
-        run: |
-          sudo mkdir -p /mnt/work
-          sudo chown -R $USER:$USER /mnt/work
-          rm -rf work
-          ln -s /mnt/work work
-
-      - name: Inspect and run Linux provisioning script
+      - name: Check repo scripts and macOS VM guide
         run: |
           ls -la scripts/
-          # Patch QEMU acceleration in scripts to use KVM if present
-          find scripts/ -type f \( -name "*.py" -o -name "*.sh" \) -exec sed -i 's/-accel hvf/-accel kvm/g; s/-accel tcg/-accel kvm/g' {} +
-          if [ -f scripts/provision_windows_arm64.py ]; then
-            python3 scripts/provision_windows_arm64.py
-          elif [ -f scripts/build_windows_image.sh ]; then
-            bash scripts/build_windows_image.sh
-          else
-            echo "Check scripts/ folder for exact Linux script name" && exit 1
+          ls -la docs/ || true
+
+      - name: Run macOS VM provisioning
+        run: |
+          # Build hvsparse tool if Makefile target exists
+          if grep -q "hvsparse" Makefile 2>/dev/null; then
+            make hvsparse
           fi
+          python3 scripts/provision_windows_arm64.py
 
       - name: Upload VM Artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows11-arm64-vm
-          path: work/windows-builder/machines/**/*
+          path: |
+            work/**/code.fd
+            work/**/vars.fd
+            work/**/windows11.hvsparse
           if-no-files-found: error
           compression-level: 0
