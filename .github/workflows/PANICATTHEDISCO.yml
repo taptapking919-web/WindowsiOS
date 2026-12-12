@@ -19,10 +19,12 @@ jobs:
           if (Test-Path Makefile) { Get-Content Makefile }
           Write-Host "=== scripts/ ==="
           Get-ChildItem scripts/ -Force
+          Write-Host "=== build_windows_image.ps1 header ==="
+          Get-Content .\scripts\build_windows_image.ps1 -TotalCount 60
           Write-Host "=== docs/ ==="
           if (Test-Path docs/) {
             Get-ChildItem docs/ -Force
-            Get-ChildItem docs/* | ForEach-Object {
+            Get-ChildItem docs/* -File | ForEach-Object {
               Write-Host "--- $($_.FullName) ---"
               Get-Content $_.FullName
             }
