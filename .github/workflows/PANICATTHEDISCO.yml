@@ -1,11 +1,11 @@
-name: Build Windows 11 ARM64 VM (macOS HVF)
+name: Build Windows 11 ARM64 VM (Windows Server)
 
 on:
   workflow_dispatch:
 
 jobs:
   build-vm:
-    runs-on: macos-latest
+    runs-on: windows-latest
     timeout-minutes: 180
 
     steps:
@@ -13,22 +13,24 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Inspect Makefile, docs, and scripts
+        shell: pwsh
         run: |
-          echo "=== Makefile ==="
-          cat Makefile || true
-          echo "=== scripts/ ==="
-          ls -la scripts/
-          echo "=== docs/ ==="
-          ls -la docs/ || true
-          for f in docs/*; do echo "--- $f ---"; cat "$f"; done
+          Write-Host "=== Makefile ==="
+          if (Test-Path Makefile) { Get-Content Makefile }
+          Write-Host "=== scripts/ ==="
+          Get-ChildItem scripts/ -Force
+          Write-Host "=== docs/ ==="
+          if (Test-Path docs/) {
+            Get-ChildItem docs/ -Force
+            Get-ChildItem docs/* | ForEach-Object {
+              Write-Host "--- $($_.FullName) ---"
+              Get-Content $_.FullName
+            }
+          }
 
-      - name: Install dependencies via Homebrew
-        run: |
-          brew install qemu p7zip wimlib meson ninja pkg-config llvm lld
-
-      - name: Run macOS VM provisioning
-        run: |
-          python3 scripts/provision_windows_arm64.py
+      - name: Run Windows VM build script
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_image.ps1
 
       - name: Upload VM Artifact
         uses: actions/upload-artifact@v4
@@ -38,5 +40,8 @@ jobs:
             work/**/code.fd
             work/**/vars.fd
             work/**/windows11.hvsparse
+            work/**/*.qcow2
+            work/**/*.vhdx
+            work/**/*.img
           if-no-files-found: error
           compression-level: 0
